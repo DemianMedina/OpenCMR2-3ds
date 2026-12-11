@@ -9,38 +9,6 @@ permissions:
   contents: read
 
 jobs:
-  # 32-bit x86 reference build on the same Ubuntu LTS as native Linux.
-  linux-x86:
-    runs-on: ubuntu-24.04
-    env:
-      PKG_CONFIG_LIBDIR: /usr/lib/i386-linux-gnu/pkgconfig:/usr/share/pkgconfig
-    steps:
-      - name: Install 32-bit build dependencies
-        run: |
-          sudo dpkg --add-architecture i386
-          sudo apt-get update
-          sudo apt-get install -y clang g++-multilib ninja-build glslang-tools pkg-config \
-            libx11-dev:i386 libxext-dev:i386 libxrandr-dev:i386 libxcursor-dev:i386 \
-            libxi-dev:i386 libxss-dev:i386 libxtst-dev:i386 libxkbcommon-dev:i386 \
-            libwayland-dev:i386 wayland-protocols libegl1-mesa-dev:i386 \
-            libasound2-dev:i386 libudev-dev:i386 libdbus-1-dev:i386
-      - uses: actions/checkout@v4
-      # Ubuntu 24.04 has no SDL3 package: compile it for i386 too.
-      - run: cmake --preset linux-x86 -DOPENCMR2_VENDORED_SDL=ON
-      - run: cmake --build --preset linux-x86
-      - run: ctest --preset linux-x86
-      - name: Package
-        run: |
-          python3 tools/package_release.py --binary build/linux-x86/src/opencmr2 \
-            --library build/linux-x86/src/libSDL3.so.0 \
-            --license build/linux-x86/_deps/sdl3-src/LICENSE.txt \
-            --output dist/OpenCMR2-Linux-i686.tar.gz
-      - uses: actions/upload-artifact@v4
-        with:
-          name: OpenCMR2-Linux-i686
-          path: dist/*
-          if-no-files-found: error
-
   linux:
     strategy:
       fail-fast: false
@@ -71,50 +39,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: OpenCMR2-Linux-${{ matrix.arch }}
-          path: dist/*
-          if-no-files-found: error
-
-  android:
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          # The version comes from git describe and the commit count.
-          fetch-depth: 0
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: 21
-      - uses: gradle/actions/setup-gradle@v4
-      - name: Install SDK, NDK and build tools
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y glslang-tools
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install \
-            "platforms;android-37.0" "ndk;30.0.16248370" "cmake;4.1.2" > /dev/null
-      # Signed with the release key when the repository has it, otherwise
-      # with a debug key (see android/app/build.gradle.kts).
-      - name: Release key
-        env:
-          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
-        if: env.KEYSTORE != ''
-        run: |
-          echo "$KEYSTORE" | base64 -d > "$RUNNER_TEMP/release.jks"
-          echo "OPENCMR2_KEYSTORE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
-      - name: Build
-        working-directory: android
-        env:
-          OPENCMR2_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          OPENCMR2_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          OPENCMR2_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: ./gradlew assembleRelease
-      - name: Package
-        run: |
-          mkdir -p dist
-          cp android/app/build/outputs/apk/release/app-release.apk dist/OpenCMR2-Android.apk
-      - uses: actions/upload-artifact@v4
-        with:
-          name: OpenCMR2-Android
           path: dist/*
           if-no-files-found: error
 
@@ -150,8 +74,8 @@ jobs:
           if-no-files-found: error
 
   release:
-    # if: startsWith(github.ref, 'refs/tags/v')
-    needs: [linux-x86, linux, android, nintendo-3ds]
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [linux, nintendo-3ds]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
